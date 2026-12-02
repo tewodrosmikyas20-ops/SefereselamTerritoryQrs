@@ -26,30 +26,51 @@
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
       max-width: calc(100vw - 24px);
     }
-    #locate-btn {
+    .controls {
       position: fixed;
       bottom: 24px;
       right: 16px;
       z-index: 1000;
-      background: #111827;
-      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: flex-end;
+    }
+    .btn {
+      display: inline-block;
       border: none;
-      padding: 10px 14px;
+      padding: 11px 15px;
       border-radius: 8px;
       font-family: system-ui, -apple-system, sans-serif;
       font-size: 14px;
       font-weight: 600;
+      text-decoration: none;
       cursor: pointer;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+      color: #ffffff;
     }
-    #locate-btn:active {
+    .btn:active {
       transform: scale(0.98);
+    }
+    #gmaps-btn {
+      background: #15803d;
+      display: none;
+    }
+    #locate-btn {
+      background: #111827;
     }
   </style>
 </head>
 <body>
   <div id="badge">Loading territory...</div>
-  <button id="locate-btn" type="button">My GPS Location</button>
+  <div class="controls">
+    <a id="gmaps-btn" class="btn" href="#" target="_blank" rel="noopener noreferrer">
+      Directions in Google Maps
+    </a>
+    <button id="locate-btn" class="btn" type="button">
+      My GPS Location
+    </button>
+  </div>
   <div id="map"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
@@ -58,6 +79,7 @@
     const targetId = (params.get("id") || "").trim();
     const badge = document.getElementById("badge");
     const locateBtn = document.getElementById("locate-btn");
+    const gmapsBtn = document.getElementById("gmaps-btn");
 
     const map = L.map("map");
 
@@ -69,8 +91,10 @@
     let territoryTitle = "";
     let activeRing = null;
     let territoryBounds = null;
+    let territoryCenter = null;
     let userMarker = null;
     let accuracyCircle = null;
+    let guideLine = null;
 
     function extractOuterRing(geometry) {
       if (!geometry) return null;
@@ -101,6 +125,11 @@
         if (intersect) inside = !inside;
       }
       return inside;
+    }
+
+    function formatDistance(meters) {
+      if (meters < 1000) return `${Math.round(meters)} m away`;
+      return `${(meters / 1000).toFixed(2)} km away`;
     }
 
     if (!targetId) {
@@ -136,6 +165,10 @@
           territoryTitle = (match.properties && match.properties.name) || targetId;
           activeRing = extractOuterRing(match.geometry);
           territoryBounds = layer.getBounds();
+          territoryCenter = territoryBounds.getCenter();
+
+          gmapsBtn.href = `https://www.google.com/maps/dir/?api=1&destination=${territoryCenter.lat},${territoryCenter.lng}&travelmode=walking`;
+          gmapsBtn.style.display = "inline-block";
 
           layer.bindPopup(`<strong>${territoryTitle}</strong>`).openPopup();
           map.fitBounds(territoryBounds, { padding: [40, 40], maxZoom: 19 });
@@ -159,17 +192,36 @@
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
           const acc = pos.coords.accuracy;
+          const userLatLng = L.latLng(lat, lng);
 
           if (userMarker) map.removeLayer(userMarker);
           if (accuracyCircle) map.removeLayer(accuracyCircle);
+          if (guideLine) map.removeLayer(guideLine);
 
+          const isInside = activeRing ? isPointInRing(lng, lat, activeRing) : false;
           const insideStatus = activeRing
-            ? isPointInRing(lng, lat, activeRing)
+            ? isInside
               ? "Inside territory"
               : "Outside territory"
             : "GPS active";
 
-          userMarker = L.circleMarker([lat, lng], {
+          let distanceText = "";
+          if (territoryCenter) {
+            const distMeters = userLatLng.distanceTo(territoryCenter);
+            distanceText = isInside ? "" : ` • ${formatDistance(distMeters)}`;
+
+            gmapsBtn.href = `https://www.google.com/maps/dir/?api=1&origin=${lat},${lng}&destination=${territoryCenter.lat},${territoryCenter.lng}&travelmode=walking`;
+
+            if (!isInside) {
+              guideLine = L.polyline([userLatLng, territoryCenter], {
+                color: "#2563eb",
+                weight: 3,
+                dashArray: "6, 8"
+              }).addTo(map);
+            }
+          }
+
+          userMarker = L.circleMarker(userLatLng, {
             radius: 8,
             color: "#ffffff",
             weight: 2,
@@ -177,10 +229,12 @@
             fillOpacity: 1
           })
             .addTo(map)
-            .bindPopup(`<strong>You are here</strong><br>${insideStatus} (±${Math.round(acc)} m)`)
+            .bindPopup(
+              `<strong>You are here</strong><br>${insideStatus}${distanceText} (±${Math.round(acc)} m)`
+            )
             .openPopup();
 
-          accuracyCircle = L.circle([lat, lng], {
+          accuracyCircle = L.circle(userLatLng, {
             radius: acc,
             color: "#2563eb",
             weight: 1,
@@ -189,15 +243,15 @@
           }).addTo(map);
 
           if (territoryBounds && territoryBounds.isValid()) {
-            const combined = L.latLngBounds(territoryBounds).extend([lat, lng]);
-            map.fitBounds(combined, { padding: [45, 45], maxZoom: 19 });
+            const combined = L.latLngBounds(territoryBounds).extend(userLatLng);
+            map.fitBounds(combined, { padding: [50, 50], maxZoom: 19 });
           } else {
-            map.setView([lat, lng], Math.max(map.getZoom(), 17));
+            map.setView(userLatLng, Math.max(map.getZoom(), 17));
           }
 
           badge.textContent = territoryTitle
-            ? `${territoryTitle} • ${insideStatus} (±${Math.round(acc)} m)`
-            : `${insideStatus} (±${Math.round(acc)} m)`;
+            ? `${territoryTitle} • ${insideStatus}${distanceText}`
+            : `${insideStatus}${distanceText}`;
         },
         (err) => {
           if (err.code === err.PERMISSION_DENIED) {
