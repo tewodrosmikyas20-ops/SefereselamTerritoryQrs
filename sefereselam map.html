@@ -24,11 +24,32 @@
       font-size: 14px;
       font-weight: 600;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+      max-width: calc(100vw - 24px);
+    }
+    #locate-btn {
+      position: fixed;
+      bottom: 24px;
+      right: 16px;
+      z-index: 1000;
+      background: #111827;
+      color: #ffffff;
+      border: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+    #locate-btn:active {
+      transform: scale(0.98);
     }
   </style>
 </head>
 <body>
   <div id="badge">Loading territory...</div>
+  <button id="locate-btn" type="button">My GPS Location</button>
   <div id="map"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
@@ -36,6 +57,7 @@
     const params = new URLSearchParams(window.location.search);
     const targetId = (params.get("id") || "").trim();
     const badge = document.getElementById("badge");
+    const locateBtn = document.getElementById("locate-btn");
 
     const map = L.map("map");
 
@@ -43,6 +65,43 @@
       maxZoom: 20,
       attribution: "&copy; OpenStreetMap contributors"
     }).addTo(map);
+
+    let territoryTitle = "";
+    let activeRing = null;
+    let territoryBounds = null;
+    let userMarker = null;
+    let accuracyCircle = null;
+
+    function extractOuterRing(geometry) {
+      if (!geometry) return null;
+      if (geometry.type === "Polygon" && Array.isArray(geometry.coordinates[0])) {
+        return geometry.coordinates[0];
+      }
+      if (
+        geometry.type === "MultiPolygon" &&
+        Array.isArray(geometry.coordinates[0]) &&
+        Array.isArray(geometry.coordinates[0][0])
+      ) {
+        return geometry.coordinates[0][0];
+      }
+      return null;
+    }
+
+    function isPointInRing(lng, lat, ring) {
+      if (!Array.isArray(ring) || ring.length < 3) return false;
+      let inside = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0];
+        const yi = ring[i][1];
+        const xj = ring[j][0];
+        const yj = ring[j][1];
+        const intersect =
+          yi > lat !== yj > lat &&
+          lng < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi;
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
 
     if (!targetId) {
       badge.textContent = "Missing ?id= parameter";
@@ -74,15 +133,90 @@
             })
           }).addTo(map);
 
-          const title = (match.properties && match.properties.name) || targetId;
-          layer.bindPopup(`<strong>${title}</strong>`).openPopup();
-          map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 19 });
-          badge.textContent = title;
+          territoryTitle = (match.properties && match.properties.name) || targetId;
+          activeRing = extractOuterRing(match.geometry);
+          territoryBounds = layer.getBounds();
+
+          layer.bindPopup(`<strong>${territoryTitle}</strong>`).openPopup();
+          map.fitBounds(territoryBounds, { padding: [40, 40], maxZoom: 19 });
+          badge.textContent = territoryTitle;
         })
         .catch(() => {
           badge.textContent = "Error loading map.geojson";
         });
     }
+
+    function locateUser() {
+      if (!navigator.geolocation) {
+        badge.textContent = "GPS is not supported on this device";
+        return;
+      }
+
+      badge.textContent = "Getting GPS location...";
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const acc = pos.coords.accuracy;
+
+          if (userMarker) map.removeLayer(userMarker);
+          if (accuracyCircle) map.removeLayer(accuracyCircle);
+
+          const insideStatus = activeRing
+            ? isPointInRing(lng, lat, activeRing)
+              ? "Inside territory"
+              : "Outside territory"
+            : "GPS active";
+
+          userMarker = L.circleMarker([lat, lng], {
+            radius: 8,
+            color: "#ffffff",
+            weight: 2,
+            fillColor: "#2563eb",
+            fillOpacity: 1
+          })
+            .addTo(map)
+            .bindPopup(`<strong>You are here</strong><br>${insideStatus} (±${Math.round(acc)} m)`)
+            .openPopup();
+
+          accuracyCircle = L.circle([lat, lng], {
+            radius: acc,
+            color: "#2563eb",
+            weight: 1,
+            fillColor: "#3b82f6",
+            fillOpacity: 0.15
+          }).addTo(map);
+
+          if (territoryBounds && territoryBounds.isValid()) {
+            const combined = L.latLngBounds(territoryBounds).extend([lat, lng]);
+            map.fitBounds(combined, { padding: [45, 45], maxZoom: 19 });
+          } else {
+            map.setView([lat, lng], Math.max(map.getZoom(), 17));
+          }
+
+          badge.textContent = territoryTitle
+            ? `${territoryTitle} • ${insideStatus} (±${Math.round(acc)} m)`
+            : `${insideStatus} (±${Math.round(acc)} m)`;
+        },
+        (err) => {
+          if (err.code === err.PERMISSION_DENIED) {
+            badge.textContent = "Location permission denied";
+          } else if (err.code === err.TIMEOUT) {
+            badge.textContent = "GPS timed out — move to open sky";
+          } else {
+            badge.textContent = "Unable to get GPS location";
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 0
+        }
+      );
+    }
+
+    locateBtn.addEventListener("click", locateUser);
   </script>
 </body>
 </html>
