@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Territory Viewer</title>
+  <title>Sefereselam Territory Viewer</title>
   <link
     rel="stylesheet"
     href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css"
@@ -16,7 +16,7 @@
       top: 12px;
       left: 12px;
       z-index: 1000;
-      background: rgba(17, 24, 39, 0.9);
+      background: rgba(17, 24, 39, 0.92);
       color: #ffffff;
       padding: 8px 14px;
       border-radius: 8px;
@@ -32,7 +32,6 @@
   <div id="map"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet-omnivore/0.3.4/leaflet-omnivore.min.js"></script>
   <script>
     const params = new URLSearchParams(window.location.search);
     const targetId = (params.get("id") || "").trim();
@@ -40,7 +39,6 @@
 
     const map = L.map("map");
 
-    // Standard street tiles (swap URL if you prefer satellite tiles)
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 20,
       attribution: "&copy; OpenStreetMap contributors"
@@ -50,38 +48,40 @@
       badge.textContent = "Missing ?id= parameter";
       map.setView([9.03, 38.74], 13);
     } else {
-      const kmlLayer = omnivore.kml("map.kml", null, L.geoJSON(null, {
-        filter: (feature) => {
-          const name = (feature.properties && feature.properties.name) || "";
-          return name.trim().toLowerCase() === targetId.toLowerCase();
-        },
-        style: () => ({
-          color: "#be185d",
-          weight: 3,
-          fillColor: "#f472b6",
-          fillOpacity: 0.45
-        }),
-        onEachFeature: (feature, layer) => {
-          const title = (feature.properties && feature.properties.name) || targetId;
+      fetch("map.geojson")
+        .then((res) => {
+          if (!res.ok) throw new Error("Failed to load map.geojson");
+          return res.json();
+        })
+        .then((data) => {
+          const match = (data.features || []).find((feature) => {
+            const name = (feature.properties && feature.properties.name) || "";
+            return name.trim().toLowerCase() === targetId.toLowerCase();
+          });
+
+          if (!match) {
+            badge.textContent = `Territory not found: ${targetId}`;
+            map.setView([9.03, 38.74], 13);
+            return;
+          }
+
+          const layer = L.geoJSON(match, {
+            style: () => ({
+              color: "#be185d",
+              weight: 3,
+              fillColor: "#f472b6",
+              fillOpacity: 0.45
+            })
+          }).addTo(map);
+
+          const title = (match.properties && match.properties.name) || targetId;
           layer.bindPopup(`<strong>${title}</strong>`).openPopup();
-        }
-      }));
-
-      kmlLayer.on("ready", () => {
-        const bounds = kmlLayer.getBounds();
-        if (bounds.isValid()) {
-          kmlLayer.addTo(map);
-          map.fitBounds(bounds, { padding: [40, 40], maxZoom: 19 });
-          badge.textContent = targetId;
-        } else {
-          badge.textContent = `Territory not found: ${targetId}`;
-          map.setView([9.03, 38.74], 13);
-        }
-      });
-
-      kmlLayer.on("error", () => {
-        badge.textContent = "Error loading map.kml";
-      });
+          map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 19 });
+          badge.textContent = title;
+        })
+        .catch(() => {
+          badge.textContent = "Error loading map.geojson";
+        });
     }
   </script>
 </body>
