@@ -6,86 +6,72 @@
 
 <title>Sefereselam Territory Viewer</title>
 
-<link
-  rel="stylesheet"
-  href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css"
-/>
+<link rel="stylesheet"
+href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css"/>
 
-<link
-  rel="stylesheet"
-  href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css"
-/>
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css"/>
 
 <style>
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
 }
 
-html,
-body,
-#map {
-  width: 100%;
-  height: 100%;
+html,body,#map{
+    width:100%;
+    height:100%;
 }
 
-#badge {
-  position: fixed;
-  top: 12px;
-  left: 12px;
-  z-index: 1000;
-  background: rgba(17,24,39,.95);
-  color: white;
-  padding: 10px 15px;
-  border-radius: 10px;
-  font-family: sans-serif;
-  font-weight: 600;
-  box-shadow: 0 2px 10px rgba(0,0,0,.25);
+#badge{
+    position:fixed;
+    top:12px;
+    left:12px;
+    z-index:1000;
+    background:rgba(17,24,39,.95);
+    color:#fff;
+    padding:10px 15px;
+    border-radius:10px;
+    font-family:sans-serif;
+    font-weight:600;
+    box-shadow:0 2px 10px rgba(0,0,0,.25);
 }
 
-.controls {
-  position: fixed;
-  right: 15px;
-  bottom: 20px;
-  z-index: 1000;
+.controls{
+    position:fixed;
+    right:15px;
+    bottom:20px;
+    z-index:1000;
 
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+    display:flex;
+    flex-direction:column;
+    gap:10px;
 }
 
-.btn {
-  border: none;
-  border-radius: 8px;
-  padding: 12px 15px;
-  cursor: pointer;
+.btn{
+    border:none;
+    border-radius:8px;
+    padding:12px 15px;
+    cursor:pointer;
 
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
+    font-size:14px;
+    font-weight:600;
 
-  color: white;
+    color:white;
+    background:#111827;
 
-  box-shadow: 0 3px 10px rgba(0,0,0,.25);
+    box-shadow:0 3px 10px rgba(0,0,0,.25);
 }
 
-.btn:active {
-  transform: scale(.97);
+#navigate-btn{
+    background:#2563eb;
+    display:none;
 }
 
-#locate-btn {
-  background: #111827;
-}
-
-#navigate-btn {
-  background: #2563eb;
-  display: none;
-}
-
-#gmaps-btn {
-  background: #15803d;
-  display: none;
+.leaflet-routing-container{
+    max-height:300px;
+    overflow-y:auto;
 }
 </style>
 </head>
@@ -96,28 +82,13 @@ body,
 
 <div class="controls">
 
-  <a
-    id="gmaps-btn"
-    class="btn"
-    href="#"
-    target="_blank"
-  >
-    Google Maps
-  </a>
+    <button id="navigate-btn" class="btn">
+        Show Route
+    </button>
 
-  <button
-    id="navigate-btn"
-    class="btn"
-    type="button">
-    Show Route
-  </button>
-
-  <button
-    id="locate-btn"
-    class="btn"
-    type="button">
-    My GPS
-  </button>
+    <button id="locate-btn" class="btn">
+        My GPS
+    </button>
 
 </div>
 
@@ -125,26 +96,25 @@ body,
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 
-<script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
 
 <script>
 
 const params = new URLSearchParams(window.location.search);
-const targetId = params.get("id") || "";
+const targetId = (params.get("id") || "").trim();
 
 const badge = document.getElementById("badge");
 const locateBtn = document.getElementById("locate-btn");
 const navigateBtn = document.getElementById("navigate-btn");
-const gmapsBtn = document.getElementById("gmaps-btn");
 
 const map = L.map("map");
 
 L.tileLayer(
-  "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-  {
-    maxZoom: 20,
-    attribution: "&copy; OpenStreetMap contributors"
-  }
+    "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {
+        maxZoom:20,
+        attribution:"&copy; OpenStreetMap contributors"
+    }
 ).addTo(map);
 
 let territoryTitle = "";
@@ -154,325 +124,311 @@ let activeRing = null;
 
 let userMarker = null;
 let accuracyCircle = null;
-let guideLine = null;
+let currentUserLocation = null;
 let routingControl = null;
 
-let currentUserLocation = null;
+function extractOuterRing(geometry){
 
-function extractOuterRing(geometry) {
+    if(!geometry) return null;
 
-  if (!geometry) return null;
-
-  if (
-    geometry.type === "Polygon" &&
-    Array.isArray(geometry.coordinates[0])
-  ) {
-    return geometry.coordinates[0];
-  }
-
-  if (
-    geometry.type === "MultiPolygon" &&
-    Array.isArray(geometry.coordinates[0][0])
-  ) {
-    return geometry.coordinates[0][0];
-  }
-
-  return null;
-}
-
-function isPointInRing(lng, lat, ring) {
-
-  let inside = false;
-
-  for (
-    let i = 0, j = ring.length - 1;
-    i < ring.length;
-    j = i++
-  ) {
-
-    const xi = ring[i][0];
-    const yi = ring[i][1];
-
-    const xj = ring[j][0];
-    const yj = ring[j][1];
-
-    const intersect =
-      yi > lat !== yj > lat &&
-      lng <
-      ((xj - xi) * (lat - yi)) /
-      (yj - yi + 1e-12) +
-      xi;
-
-    if (intersect) inside = !inside;
-  }
-
-  return inside;
-}
-
-function formatDistance(meters) {
-
-  if (meters < 1000) {
-    return `${Math.round(meters)} m away`;
-  }
-
-  return `${(meters / 1000).toFixed(2)} km away`;
-}
-
-function showRoute() {
-
-  if (!currentUserLocation || !territoryCenter) {
-    alert("Please get GPS location first.");
-    return;
-  }
-
-  if (routingControl) {
-    map.removeControl(routingControl);
-  }
-
-  routingControl = L.Routing.control({
-    waypoints: [
-      currentUserLocation,
-      territoryCenter
-    ],
-
-    routeWhileDragging: false,
-    addWaypoints: false,
-    draggableWaypoints: false,
-    fitSelectedRoutes: true,
-
-    lineOptions: {
-      styles: [{
-        color: "#2563eb",
-        weight: 6,
-        opacity: 0.9
-      }]
+    if(
+        geometry.type === "Polygon" &&
+        Array.isArray(geometry.coordinates[0])
+    ){
+        return geometry.coordinates[0];
     }
 
-  }).addTo(map);
+    if(
+        geometry.type === "MultiPolygon" &&
+        Array.isArray(geometry.coordinates[0][0])
+    ){
+        return geometry.coordinates[0][0];
+    }
+
+    return null;
 }
 
-if (!targetId) {
+function isPointInRing(lng,lat,ring){
 
-  badge.textContent = "Missing ?id=";
-  map.setView([9.03, 38.74], 13);
+    if(!ring || ring.length < 3) return false;
 
-} else {
+    let inside = false;
 
-  fetch("map.geojson")
-    .then(r => r.json())
+    for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+
+        const xi = ring[i][0];
+        const yi = ring[i][1];
+        const xj = ring[j][0];
+        const yj = ring[j][1];
+
+        const intersect =
+            ((yi > lat) !== (yj > lat)) &&
+            (lng < ((xj - xi) * (lat - yi)) /
+            ((yj - yi) + 0.000000000001) + xi);
+
+        if(intersect){
+            inside = !inside;
+        }
+    }
+
+    return inside;
+}
+
+function formatDistance(meters){
+
+    if(meters < 1000){
+        return `${Math.round(meters)} m away`;
+    }
+
+    return `${(meters / 1000).toFixed(2)} km away`;
+}
+
+function showRoute(){
+
+    if(!currentUserLocation || !territoryCenter){
+        alert("Get GPS location first.");
+        return;
+    }
+
+    if(routingControl){
+        map.removeControl(routingControl);
+    }
+
+    routingControl = L.Routing.control({
+
+        waypoints:[
+            currentUserLocation,
+            territoryCenter
+        ],
+
+        router: L.Routing.osrmv1({
+            serviceUrl:
+            "https://router.project-osrm.org/route/v1"
+        }),
+
+        routeWhileDragging:false,
+        addWaypoints:false,
+        draggableWaypoints:false,
+        fitSelectedRoutes:true,
+
+        lineOptions:{
+            styles:[
+                {
+                    color:"#2563eb",
+                    opacity:0.9,
+                    weight:6
+                }
+            ]
+        }
+
+    }).addTo(map);
+}
+
+if(!targetId){
+
+    badge.textContent = "Missing ?id= parameter";
+    map.setView([9.03,38.74],13);
+
+}else{
+
+    fetch("map.geojson")
+    .then(res => {
+
+        if(!res.ok){
+            throw new Error();
+        }
+
+        return res.json();
+    })
     .then(data => {
 
-      const match = data.features.find(f => {
+        const match =
+            (data.features || []).find(feature => {
 
-        const name =
-          f.properties?.name || "";
+                const name =
+                    feature.properties?.name || "";
 
-        return (
-          name.toLowerCase().trim() ===
-          targetId.toLowerCase().trim()
+                return (
+                    name.trim().toLowerCase() ===
+                    targetId.toLowerCase()
+                );
+            });
+
+        if(!match){
+
+            badge.textContent =
+            `Territory not found: ${targetId}`;
+
+            map.setView([9.03,38.74],13);
+            return;
+        }
+
+        const layer = L.geoJSON(match,{
+            style:{
+                color:"#be185d",
+                weight:3,
+                fillColor:"#f472b6",
+                fillOpacity:0.45
+            }
+        }).addTo(map);
+
+        territoryTitle =
+            match.properties?.name || targetId;
+
+        territoryBounds =
+            layer.getBounds();
+
+        territoryCenter =
+            territoryBounds.getCenter();
+
+        activeRing =
+            extractOuterRing(match.geometry);
+
+        layer.bindPopup(
+            `<strong>${territoryTitle}</strong>`
         );
 
-      });
+        map.fitBounds(territoryBounds,{
+            padding:[40,40]
+        });
 
-      if (!match) {
-
-        badge.textContent =
-          `Territory not found: ${targetId}`;
-
-        return;
-      }
-
-      const layer = L.geoJSON(match, {
-        style: {
-          color: "#be185d",
-          weight: 3,
-          fillColor: "#f472b6",
-          fillOpacity: 0.45
-        }
-      }).addTo(map);
-
-      territoryTitle =
-        match.properties?.name || targetId;
-
-      activeRing =
-        extractOuterRing(match.geometry);
-
-      territoryBounds =
-        layer.getBounds();
-
-      territoryCenter =
-        territoryBounds.getCenter();
-
-      layer.bindPopup(
-        `<strong>${territoryTitle}</strong>`
-      );
-
-      map.fitBounds(territoryBounds);
-
-      badge.textContent =
-        territoryTitle;
-
-      gmapsBtn.href =
-        `https://www.google.com/maps/dir/?api=1&destination=${territoryCenter.lat},${territoryCenter.lng}&travelmode=walking`;
-
-      gmapsBtn.style.display =
-        "inline-block";
+        badge.textContent = territoryTitle;
 
     })
     .catch(() => {
 
-      badge.textContent =
+        badge.textContent =
         "Error loading map.geojson";
 
     });
 
 }
 
-function locateUser() {
+function locateUser(){
 
-  if (!navigator.geolocation) {
-
-    badge.textContent =
-      "GPS not supported";
-
-    return;
-  }
-
-  badge.textContent =
-    "Getting GPS location...";
-
-  navigator.geolocation.getCurrentPosition(
-
-    position => {
-
-      const lat =
-        position.coords.latitude;
-
-      const lng =
-        position.coords.longitude;
-
-      const acc =
-        position.coords.accuracy;
-
-      const userLatLng =
-        L.latLng(lat, lng);
-
-      currentUserLocation =
-        userLatLng;
-
-      navigateBtn.style.display =
-        "inline-block";
-
-      if (userMarker)
-        map.removeLayer(userMarker);
-
-      if (accuracyCircle)
-        map.removeLayer(accuracyCircle);
-
-      if (guideLine)
-        map.removeLayer(guideLine);
-
-      const isInside =
-        activeRing
-          ? isPointInRing(
-              lng,
-              lat,
-              activeRing
-            )
-          : false;
-
-      const status =
-        isInside
-          ? "Inside territory"
-          : "Outside territory";
-
-      userMarker = L.circleMarker(
-        userLatLng,
-        {
-          radius: 8,
-          color: "#fff",
-          weight: 2,
-          fillColor: "#2563eb",
-          fillOpacity: 1
-        }
-      )
-      .addTo(map)
-      .bindPopup(
-        `<b>You are here</b><br>${status}`
-      )
-      .openPopup();
-
-      accuracyCircle = L.circle(
-        userLatLng,
-        {
-          radius: acc,
-          color: "#2563eb",
-          fillColor: "#3b82f6",
-          fillOpacity: 0.15
-        }
-      ).addTo(map);
-
-      if (territoryCenter) {
-
-        const distance =
-          userLatLng.distanceTo(
-            territoryCenter
-          );
+    if(!navigator.geolocation){
 
         badge.textContent =
-          `${territoryTitle} • ${status} • ${formatDistance(distance)}`;
+        "GPS not supported";
 
-        gmapsBtn.href =
-          `https://www.google.com/maps/dir/?api=1&origin=${lat},${lng}&destination=${territoryCenter.lat},${territoryCenter.lng}&travelmode=walking`;
-      }
-
-      const allBounds =
-        territoryBounds
-          ? territoryBounds.extend(
-              userLatLng
-            )
-          : L.latLngBounds([
-              userLatLng
-            ]);
-
-      map.fitBounds(allBounds, {
-        padding: [50, 50]
-      });
-
-    },
-
-    error => {
-
-      if (
-        error.code ===
-        error.PERMISSION_DENIED
-      ) {
-        badge.textContent =
-          "Location permission denied";
-      } else {
-        badge.textContent =
-          "Unable to get GPS";
-      }
-
-    },
-
-    {
-      enableHighAccuracy: true,
-      timeout: 15000,
-      maximumAge: 0
+        return;
     }
 
-  );
+    badge.textContent =
+    "Getting GPS location...";
+
+    navigator.geolocation.getCurrentPosition(
+
+        (position) => {
+
+            const lat =
+                position.coords.latitude;
+
+            const lng =
+                position.coords.longitude;
+
+            const accuracy =
+                position.coords.accuracy;
+
+            const userLatLng =
+                L.latLng(lat,lng);
+
+            currentUserLocation =
+                userLatLng;
+
+            navigateBtn.style.display =
+                "block";
+
+            if(userMarker){
+                map.removeLayer(userMarker);
+            }
+
+            if(accuracyCircle){
+                map.removeLayer(accuracyCircle);
+            }
+
+            const inside =
+                activeRing
+                    ? isPointInRing(
+                        lng,
+                        lat,
+                        activeRing
+                    )
+                    : false;
+
+            const status =
+                inside
+                ? "Inside Territory"
+                : "Outside Territory";
+
+            userMarker = L.circleMarker(
+                userLatLng,
+                {
+                    radius:8,
+                    color:"#fff",
+                    weight:2,
+                    fillColor:"#2563eb",
+                    fillOpacity:1
+                }
+            )
+            .addTo(map)
+            .bindPopup(
+                `<b>You are here</b><br>${status}`
+            )
+            .openPopup();
+
+            accuracyCircle = L.circle(
+                userLatLng,
+                {
+                    radius:accuracy,
+                    color:"#2563eb",
+                    fillColor:"#3b82f6",
+                    fillOpacity:0.15
+                }
+            ).addTo(map);
+
+            if(territoryCenter){
+
+                const distance =
+                    userLatLng.distanceTo(
+                        territoryCenter
+                    );
+
+                badge.textContent =
+                `${territoryTitle} • ${status} • ${formatDistance(distance)}`;
+            }
+
+            const bounds =
+                territoryBounds
+                ? territoryBounds.extend(userLatLng)
+                : L.latLngBounds([userLatLng]);
+
+            map.fitBounds(bounds,{
+                padding:[50,50]
+            });
+        },
+
+        () => {
+            badge.textContent =
+            "Unable to get GPS location";
+        },
+
+        {
+            enableHighAccuracy:true,
+            timeout:15000,
+            maximumAge:0
+        }
+    );
 }
 
 locateBtn.addEventListener(
-  "click",
-  locateUser
+    "click",
+    locateUser
 );
 
 navigateBtn.addEventListener(
-  "click",
-  showRoute
+    "click",
+    showRoute
 );
 
 </script>
