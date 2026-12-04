@@ -192,45 +192,87 @@ function formatDistance(meters){
     return `${(meters / 1000).toFixed(2)} km away`;
 }
 
-function showRoute(){
+function showRoute() {
 
-    // if(!currentUserLocation || !territoryCenter){
-    //     alert("Get GPS location first.");
-    //     return;
-    // }
-
-    if(routingControl){
-        map.removeControl(routingControl);
+    if (!territoryCenter) {
+        alert("Territory not loaded yet.");
+        return;
     }
 
-    routingControl = L.Routing.control({
+    badge.textContent = "Getting your location...";
 
-        waypoints:[
-            currentUserLocation,
-            territoryCenter
-        ],
+    navigator.geolocation.getCurrentPosition(
 
-        router: L.Routing.osrmv1({
-            serviceUrl:
-            "https://router.project-osrm.org/route/v1"
-        }),
+        (position) => {
 
-        routeWhileDragging:false,
-        addWaypoints:false,
-        draggableWaypoints:false,
-        fitSelectedRoutes:true,
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
 
-        lineOptions:{
-            styles:[
-                {
-                    color:"#2563eb",
-                    opacity:0.9,
-                    weight:6
+            const userLatLng = L.latLng(lat, lng);
+
+            currentUserLocation = userLatLng;
+
+            if (userMarker) {
+                map.removeLayer(userMarker);
+            }
+
+            userMarker = L.circleMarker(userLatLng, {
+                radius: 8,
+                color: "#fff",
+                weight: 2,
+                fillColor: "#2563eb",
+                fillOpacity: 1
+            }).addTo(map);
+
+            if (routingControl) {
+                map.removeControl(routingControl);
+            }
+
+            routingControl = L.Routing.control({
+                waypoints: [
+                    userLatLng,
+                    territoryCenter
+                ],
+
+                router: L.Routing.osrmv1({
+                    serviceUrl:
+                    "https://router.project-osrm.org/route/v1"
+                }),
+
+                routeWhileDragging: false,
+                addWaypoints: false,
+                draggableWaypoints: false,
+                fitSelectedRoutes: true,
+
+                lineOptions: {
+                    styles: [{
+                        color: "#2563eb",
+                        weight: 6,
+                        opacity: 0.9
+                    }]
                 }
-            ]
-        }
 
-    }).addTo(map);
+            }).addTo(map);
+
+            badge.textContent = "Route ready";
+
+        },
+
+        (error) => {
+
+            alert(
+                "Please allow location permission to start navigation."
+            );
+
+            console.error(error);
+        },
+
+        {
+            enableHighAccuracy: true,
+            timeout: 15000,
+            maximumAge: 0
+        }
+    );
 }
 
 if(!targetId){
