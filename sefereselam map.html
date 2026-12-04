@@ -39,6 +39,7 @@ html,body,#map{
 }
 
 .controls {
+    bottom: calc(20px + env(safe-area-inset-bottom));
     position: fixed;
     right: 15px;
     bottom: 80px;
@@ -46,6 +47,7 @@ html,body,#map{
     display: flex;
     flex-direction: column;
     gap: 10px;
+    border:4px solid red;
 }
 
 .btn{
@@ -64,13 +66,21 @@ html,body,#map{
 }
 
 #navigate-btn {
- background: #2563eb;
- display: block;
+    background:#2563eb;
+    display:block;
 }
 
+#locate-btn {
+    display:block;
+}
 .leaflet-routing-container{
     max-height:300px;
     overflow-y:auto;
+}
+    .btn{
+    min-height:50px;
+    min-width:140px;
+    font-size:16px;
 }
 </style>
 </head>
